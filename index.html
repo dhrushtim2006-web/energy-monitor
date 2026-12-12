@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4b3fd6"><meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%234b3fd6'/><path d='M36 6 14 36h16l-4 22 24-32H34z' fill='%23ffd166'/></svg>">
+<title>Energy Monitor</title>
+<style>
+:root{--bg:#eef1fb;--face:#fff;--ink:#17153a;--mute:#5d5a80;--on:#4b3fd6;--hot:#c96a00;--warn:#b4233c;--track:#dcdcf2;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#100e26;--face:#1c1942;--ink:#f0efff;--mute:#aaa6d4;--on:#8b7fff;--hot:#ffb347;--warn:#ff7d93;--track:#302c63;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:440px;padding:20px 16px calc(90px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:16px "Segoe UI",system-ui,sans-serif}
+h1{font-size:24px;margin:0}
+h2{font-size:18px;margin:20px 0 4px}
+.mute,#state{color:var(--mute);font-size:14px}
+[hidden]{display:none!important}
+.meter{position:relative;width:260px;height:260px;margin:16px auto;border-radius:50%;background:conic-gradient(from 225deg,var(--on),var(--hot) calc(var(--p,0)*270deg),var(--track) 0 270deg,transparent 0);display:grid;place-content:center;text-align:center;color:var(--mute)}
+.meter::before{content:"";position:absolute;inset:18px;border-radius:50%;background:var(--face)}
+.meter *{position:relative}
+#power{font-size:64px;line-height:1;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+#app{font-size:20px;font-weight:600;color:var(--on);margin-top:8px}
+.stale{opacity:.45}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.card,.grid>div{background:var(--face);padding:14px;border-radius:16px}
+.grid b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+#fault{margin:12px 0 0;padding:14px;border-radius:16px;background:var(--warn);color:var(--bg);font-weight:600}
+button,input{font:inherit;width:100%;padding:14px;margin-top:10px;border-radius:14px;border:2px solid var(--track);background:var(--face);color:var(--ink)}
+button{font-weight:600;cursor:pointer}
+button:active{transform:scale(.97)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+button.active{background:var(--on);border-color:var(--on);color:var(--bg)}
+#relay{padding:18px;font-size:18px;border-radius:40px}
+.row{display:flex;gap:8px}
+svg{width:100%;height:180px}
+ul{list-style:none;padding:0}li{padding:10px 0;border-bottom:1px solid var(--track)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;max-width:440px;margin:auto;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--bg)}
+nav button{margin:0;padding:12px}
+</style></head><body>
+<h1>Energy Monitor</h1>
+<div id="state"></div>
+
+<section id="home">
+<div id="fault" hidden></div>
+<div class="meter"><div id="power">-</div><div>watts</div><div id="app">-</div></div>
+<button id="relay">Turn on</button>
+<div class="row"><button id="MANUAL">Manual</button><button id="AUTO">Auto protect</button></div>
+<div class="grid">
+<div>Voltage (V)<b id="voltage">-</b></div><div>Current (A)<b id="current">-</b></div>
+<div>Power factor<b id="power_factor">-</b></div><div>Energy (kWh)<b id="energy_kwh">-</b></div>
+</div>
+<button id="sim">Simulate a fault</button>
+</section>
+
+<section id="history" hidden>
+<h2>Power, recent readings</h2>
+<div class="card"><svg viewBox="0 0 300 150" preserveAspectRatio="none"><polyline id="line" fill="none" stroke="var(--on)" stroke-width="3" vector-effect="non-scaling-stroke"/></svg><div class="mute" id="range">No readings yet</div></div>
+<div class="grid"><div>Estimated cost<b id="cost">-</b></div><div>Rate per kWh (₹)<input id="rate" type="number" min="0" step="0.5"></div></div>
+<h2>Fault alerts</h2><ul id="log"><li class="mute">No faults seen</li></ul>
+</section>
+
+<section id="settings" hidden>
+<h2>ThingsBoard account</h2>
+<input id="user" type="email" placeholder="Email" autocomplete="username">
+<input id="pass" type="password" placeholder="Password" autocomplete="current-password">
+<input id="dev" placeholder="Device ID">
+<button id="login" class="active">Connect</button>
+<button id="logout">Sign out</button>
+<p class="mute">Your password is never saved. This phone stays signed in until the session expires or you sign out.</p>
+<button id="reset">Relearn normal power</button>
+</section>
+
+<nav><button data-tab="home" class="active">Home</button><button data-tab="history">History</button><button data-tab="settings">Settings</button></nav>
+<script>
+const $=id=>document.getElementById(id), HOST='https://thingsboard.cloud';
+const TEXT=['appliance','relay_status','mode','fault'], NUM=['voltage','current','power','power_factor','energy_kwh'];
+const load=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch(e){return f}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let token=load('token',null), dev=load('dev',''), faults=load('faults',[]), demoFaults=[], demo, points=[], faulty=false, energy=0, lastFault='NONE', d, stale=false;
+const demoStart=()=>({relay_status:'ON',mode:'MANUAL',fault:'NONE'});
+d=token?{}:demo=demoStart();
+$('user').value=load('user',''); $('dev').value=dev; $('rate').value=load('rate',8);
+
+function show(){
+  for(const k of ['voltage','current','power_factor','energy_kwh']) $(k).textContent=d[k]??'-';
+  $('power').textContent=d.power==null?'-':Math.round(d.power);
+  $('app').textContent=String(d.appliance??'-').replaceAll('_',' ');
+  const m=document.querySelector('.meter');
+  m.style.setProperty('--p',Math.min(1,Math.sqrt((d.power||0)/2000)));
+  m.classList.toggle('stale',stale);
+  const on=d.relay_status==='ON';
+  $('relay').textContent=on?'Turn off':'Turn on';
+  $('relay').classList.toggle('active',on);
+  for(const x of ['MANUAL','AUTO']) $(x).classList.toggle('active',d.mode===x);
+  const bad=d.fault&&d.fault!=='NONE';
+  const text=bad?(d.fault==='HIGH_POWER'?'Power higher than normal':'Power lower than normal'):'';
+  $('fault').hidden=!bad; $('fault').textContent=text+'. Check the appliance.';
+  const list=token?faults:demoFaults;
+  if(bad&&d.fault!==lastFault){list.unshift(`${new Date().toLocaleString()}: ${text} (${$('app').textContent})`);list.length=Math.min(list.length,20);if(token)save('faults',list)}
+  lastFault=d.fault||'NONE';
+  $('log').replaceChildren(...(list.length?list:['No faults seen']).map(t=>Object.assign(document.createElement('li'),{textContent:t})));
+  $('cost').textContent=d.energy_kwh==null?'-':'₹'+(d.energy_kwh*$('rate').value).toFixed(2);
+  if(points.length>1){
+    const max=Math.max(10,...points.map(p=>p[1])), a=points[0][0], span=points.at(-1)[0]-a||1;
+    $('line').setAttribute('points',points.map(p=>`${(p[0]-a)/span*300},${145-p[1]/max*135}`).join(' '));
+    $('range').textContent=`Peak ${Math.round(max)} W over the last ${Math.max(1,Math.round(span/60000))} min`;
+  }else{$('line').setAttribute('points','');$('range').textContent='No readings yet'}
+}
+async function api(path,body){
+  const r=await fetch(HOST+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(token&&{'X-Authorization':'Bearer '+token})},body:body&&JSON.stringify(body)});
+  if(r.status===401){const first=path.includes('auth/login');signOut();throw new Error(first?'Wrong email or password':'Session expired. Sign in again')}
+  if(!r.ok) throw new Error('ThingsBoard error '+r.status);
+  const t=await r.text(); return t?JSON.parse(t):null;
+}
+function signOut(){token=null;save('token',null);d=demo=demoStart();points=[];stale=false;lastFault='NONE';$('sim').hidden=false;$('state').textContent='Demo mode: readings are simulated';show()}
+async function send(method,params){
+  if(token){
+    $('state').textContent='Sending…';
+    try{await api('/api/plugins/rpc/oneway/'+dev,{method,params});$('state').textContent='Command sent'}
+    catch(e){$('state').textContent=e.message+'. Is the device online?'}
+    return;
+  }
+  if(method==='setRelayStatus'){d.relay_status=params?'ON':'OFF';if(params)d.fault='NONE'}
+  if(method==='setMode') d.mode=params;
+  if(method==='resetBaseline'){faulty=false;d.fault='NONE'}
+  poll();
+}
+async function poll(){
+  if(token){
+    try{
+      const base=`/api/plugins/telemetry/DEVICE/${dev}/values/timeseries?keys=`, now=Date.now();
+      const r=await api(base+[...NUM,...TEXT]);
+      for(const k of TEXT) if(r[k]) d[k]=r[k][0].value;
+      for(const k of NUM) if(r[k]&&r[k][0].value!=null) d[k]=Number(r[k][0].value);
+      const h=await api(`${base}power&startTs=${now-3600000}&endTs=${now}&limit=300`);
+      points=(h.power||[]).map(p=>[p.ts,Number(p.value)]).sort((a,b)=>a[0]-b[0]);
+      const age=r.power&&r.power[0].value!=null?Math.round((now-r.power[0].ts)/1000):null;
+      stale=age===null||age>15;
+      $('state').textContent=age===null?'Connected, no readings yet':stale?`Device offline. Last reading ${age} s ago`:'Live';
+    }catch(e){stale=true;$('state').textContent=e.message}
+  }else{
+    const on=d.relay_status==='ON', v=229+Math.random()*2, p=on?(faulty?80:55)+Math.random()*2:0;
+    energy+=p*3/3600000;
+    Object.assign(d,{power:p,voltage:v.toFixed(1),power_factor:on?0.8:0,current:(p/v/.8).toFixed(3),appliance:on?'FAN':'OFF',energy_kwh:energy.toFixed(5)});
+    if(on){d.fault=faulty?'HIGH_POWER':'NONE';if(faulty&&d.mode==='AUTO')d.relay_status='OFF'}
+    points=[...points,[Date.now(),p]].slice(-100);
+    $('state').textContent='Demo mode: readings are simulated';
+  }
+  show();
+}
+$('relay').onclick=()=>send('setRelayStatus',d.relay_status!=='ON');
+$('MANUAL').onclick=()=>send('setMode','MANUAL');
+$('AUTO').onclick=()=>send('setMode','AUTO');
+$('reset').onclick=()=>{send('resetBaseline',true);document.querySelector('[data-tab=home]').click()};
+$('sim').onclick=()=>{faulty=!faulty;if(!faulty)d.fault='NONE';poll()};
+$('rate').oninput=()=>{save('rate',$('rate').value);show()};
+$('logout').onclick=signOut;
+$('login').onclick=async()=>{
+  try{
+    const id=$('dev').value.trim();
+    if(!id) throw new Error('Enter the device ID');
+    token=null;
+    const res=await api('/api/auth/login',{username:$('user').value,password:$('pass').value});
+    token=res.token;dev=id;save('token',token);save('dev',dev);save('user',$('user').value);
+    $('pass').value='';$('sim').hidden=true;d={};points=[];lastFault='NONE';
+    document.querySelector('[data-tab=home]').click();poll();
+  }catch(e){$('state').textContent='Could not connect: '+e.message}
+  scrollTo(0,0);
+};
+for(const b of document.querySelectorAll('nav button')) b.onclick=()=>{
+  for(const x of document.querySelectorAll('nav button')){x.classList.toggle('active',x===b);$(x.dataset.tab).hidden=x!==b}
+  scrollTo(0,0);
+};
+$('sim').hidden=!!token;
+poll();setInterval(poll,3000);
+</script></body></html>
