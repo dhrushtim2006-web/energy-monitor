@@ -42,8 +42,6 @@ nav button{margin:0;padding:12px}
 <section id="home">
 <div id="fault" hidden></div>
 <div class="meter"><div id="power">-</div><div>watts</div><div id="app">-</div></div>
-<button id="relay">Turn on</button>
-<div class="row"><button id="MANUAL">Manual</button><button id="AUTO">Auto protect</button></div>
 <div class="grid">
 <div>Voltage (V)<b id="voltage">-</b></div><div>Current (A)<b id="current">-</b></div>
 <div>Power factor<b id="power_factor">-</b></div><div>Energy (kWh)<b id="energy_kwh">-</b></div>
@@ -72,11 +70,11 @@ nav button{margin:0;padding:12px}
 <nav><button data-tab="home" class="active">Home</button><button data-tab="history">History</button><button data-tab="settings">Settings</button></nav>
 <script>
 const $=id=>document.getElementById(id), HOST='https://thingsboard.cloud';
-const TEXT=['appliance','relay_status','mode','fault'], NUM=['voltage','current','power','power_factor','energy_kwh'];
+const TEXT=['appliance','fault'], NUM=['voltage','current','power','power_factor','energy_kwh'];
 const load=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch(e){return f}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 let token=load('token',null), dev=load('dev',''), faults=load('faults',[]), demoFaults=[], demo, points=[], faulty=false, energy=0, lastFault='NONE', d, stale=false;
-const demoStart=()=>({relay_status:'ON',mode:'MANUAL',fault:'NONE'});
+const demoStart=()=>({fault:'NONE'});
 d=token?{}:demo=demoStart();
 $('user').value=load('user',''); $('dev').value=dev; $('rate').value=load('rate',8);
 
@@ -87,10 +85,6 @@ function show(){
   const m=document.querySelector('.meter');
   m.style.setProperty('--p',Math.min(1,Math.sqrt((d.power||0)/2000)));
   m.classList.toggle('stale',stale);
-  const on=d.relay_status==='ON';
-  $('relay').textContent=on?'Turn off':'Turn on';
-  $('relay').classList.toggle('active',on);
-  for(const x of ['MANUAL','AUTO']) $(x).classList.toggle('active',d.mode===x);
   const bad=d.fault&&d.fault!=='NONE';
   const text=bad?(d.fault==='HIGH_POWER'?'Power higher than normal':'Power lower than normal'):'';
   $('fault').hidden=!bad; $('fault').textContent=text+'. Check the appliance.';
@@ -119,8 +113,6 @@ async function send(method,params){
     catch(e){$('state').textContent=e.message+'. Is the device online?'}
     return;
   }
-  if(method==='setRelayStatus'){d.relay_status=params?'ON':'OFF';if(params)d.fault='NONE'}
-  if(method==='setMode') d.mode=params;
   if(method==='resetBaseline'){faulty=false;d.fault='NONE'}
   poll();
 }
@@ -138,18 +130,15 @@ async function poll(){
       $('state').textContent=age===null?'Connected, no readings yet':stale?`Device offline. Last reading ${age} s ago`:'Live';
     }catch(e){stale=true;$('state').textContent=e.message}
   }else{
-    const on=d.relay_status==='ON', v=229+Math.random()*2, p=on?(faulty?80:55)+Math.random()*2:0;
+    const v=229+Math.random()*2, p=(faulty?80:55)+Math.random()*2;
     energy+=p*3/3600000;
-    Object.assign(d,{power:p,voltage:v.toFixed(1),power_factor:on?0.8:0,current:(p/v/.8).toFixed(3),appliance:on?'FAN':'OFF',energy_kwh:energy.toFixed(5)});
-    if(on){d.fault=faulty?'HIGH_POWER':'NONE';if(faulty&&d.mode==='AUTO')d.relay_status='OFF'}
+    Object.assign(d,{power:p,voltage:v.toFixed(1),power_factor:0.8,current:(p/v/.8).toFixed(3),appliance:'FAN',energy_kwh:energy.toFixed(5)});
+    d.fault=faulty?'HIGH_POWER':'NONE';
     points=[...points,[Date.now(),p]].slice(-100);
     $('state').textContent='Demo mode: readings are simulated';
   }
   show();
 }
-$('relay').onclick=()=>send('setRelayStatus',d.relay_status!=='ON');
-$('MANUAL').onclick=()=>send('setMode','MANUAL');
-$('AUTO').onclick=()=>send('setMode','AUTO');
 $('reset').onclick=()=>{send('resetBaseline',true);document.querySelector('[data-tab=home]').click()};
 $('sim').onclick=()=>{faulty=!faulty;if(!faulty)d.fault='NONE';poll()};
 $('rate').oninput=()=>{save('rate',$('rate').value);show()};
