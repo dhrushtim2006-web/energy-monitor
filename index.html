@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4b3fd6"><meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%234b3fd6'/><path d='M36 6 14 36h16l-4 22 24-32H34z' fill='%23ffd166'/></svg>">
+<title>Energy Monitor</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f2f3fc;--card:#fff;--ink:#14122e;--mute:#64618a;--line:#e3e3f4;--brand:#5546e8;--brand2:#a855f7;--on:#0f9d6b;--warn:#c62849;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0c0b1c;--card:#17152f;--ink:#f1f0ff;--mute:#a5a2cc;--line:#2b2852;--brand:#8b7fff;--brand2:#c084fc;--on:#34d399;--warn:#ff6b86;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:440px;padding:18px 16px calc(96px + env(safe-area-inset-bottom));background:radial-gradient(120% 45% at 50% 0,color-mix(in srgb,var(--brand) 22%,transparent),transparent),var(--bg);min-height:100vh;color:var(--ink);font:16px system-ui,"Segoe UI",sans-serif}
+[hidden]{display:none!important}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+h1{font-size:22px;margin:0;letter-spacing:-.3px}
+h2{font-size:16px;margin:22px 0 8px}
+#state{font-size:12px;color:var(--mute);background:var(--card);border:1px solid var(--line);border-radius:30px;padding:6px 12px;text-align:right}
+.card,.grid>div{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;box-shadow:0 8px 24px #1a105014}
+.hero{margin-top:16px;text-align:center}
+#status{display:inline-flex;align-items:center;gap:8px;font-weight:700;letter-spacing:1px;padding:8px 18px;border-radius:30px;background:color-mix(in srgb,var(--mute) 14%,transparent);color:var(--mute)}
+#status::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor}
+.is-on #status{color:var(--on);background:color-mix(in srgb,var(--on) 16%,transparent)}
+.is-on #status::before{animation:pulse 1.6s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 var(--on)}100%{box-shadow:0 0 0 9px transparent}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.meter{position:relative;width:230px;height:230px;margin:16px auto 8px;display:grid;place-content:center}
+.meter svg{position:absolute;inset:0;transform:rotate(135deg)}
+.meter circle{fill:none;stroke-width:16;stroke-linecap:round}
+#arc{transition:stroke-dasharray .6s}
+.meter>div{position:relative;color:var(--mute);font-size:14px}
+#power{font-size:62px;line-height:1;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
+#app{font-size:20px;font-weight:700;color:var(--brand)}
+#since{font-size:13px;color:var(--mute);margin-top:4px}
+.stale .meter{opacity:.4}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;color:var(--mute);font-size:13px}
+.grid b{display:block;font-size:22px;color:var(--ink);margin-top:4px;font-variant-numeric:tabular-nums}
+#fault{margin-top:14px;padding:14px 16px;border-radius:18px;background:var(--warn);color:#fff;font-weight:600}
+button,input{font:inherit;width:100%;padding:14px;margin-top:10px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{font-weight:600;cursor:pointer}
+button:active{transform:scale(.98)}
+:focus-visible{outline:3px solid var(--brand2);outline-offset:2px}
+.primary{background:linear-gradient(135deg,var(--brand),var(--brand2));border:0;color:#fff}
+.chart{width:100%;height:170px;display:block}
+.mute{color:var(--mute);font-size:13px}
+ul{list-style:none;padding:0;margin:0}
+li{padding:11px 0;border-bottom:1px solid var(--line);font-size:14px}
+li:last-child{border:0}
+nav{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));left:12px;right:12px;max-width:416px;margin:auto;display:flex;gap:6px;padding:6px;border-radius:22px;background:var(--card);border:1px solid var(--line);box-shadow:0 10px 30px #0003}
+nav button{margin:0;padding:11px;border:0;background:none;color:var(--mute)}
+nav button.active{background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff}
+</style></head><body>
+<header><h1>⚡ Energy Monitor</h1><div id="state" role="status"></div></header>
+
+<section id="home">
+<div id="fault" hidden></div>
+<div class="card hero" id="hero">
+<div id="status" aria-live="polite">WAITING</div>
+<div class="meter">
+<svg viewBox="0 0 200 200" aria-hidden="true">
+<defs><linearGradient id="g"><stop offset="0" stop-color="#5546e8"/><stop offset="1" stop-color="#c084fc"/></linearGradient></defs>
+<circle cx="100" cy="100" r="88" stroke="var(--line)" stroke-dasharray="414.7 553"/>
+<circle id="arc" cx="100" cy="100" r="88" stroke="url(#g)" stroke-dasharray="0 553"/>
+</svg>
+<div id="power">-</div><div>watts</div>
+</div>
+<div id="app">-</div><div id="since"></div>
+</div>
+<div class="grid">
+<div>Voltage (V)<b id="voltage">-</b></div><div>Current (A)<b id="current">-</b></div>
+<div>Power factor<b id="power_factor">-</b></div><div>Energy (kWh)<b id="energy_kwh">-</b></div>
+</div>
+<div id="demo">
+<button id="toggle">Demo: switch appliance off</button>
+<button id="sim">Demo: simulate a fault</button>
+</div>
+</section>
+
+<section id="history" hidden>
+<h2>Power, last hour</h2>
+<div class="card"><svg class="chart" viewBox="0 0 300 150" preserveAspectRatio="none" aria-hidden="true"><polygon id="area" fill="var(--brand)" opacity=".15"/><polyline id="line" fill="none" stroke="var(--brand)" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg><div class="mute" id="range">No readings yet</div></div>
+<div class="grid"><div>On time (last hour)<b id="ontime">-</b></div><div>Times switched on<b id="count">-</b></div>
+<div>Estimated cost<b id="cost">-</b></div><div>Rate per kWh (₹)<input id="rate" type="number" min="0" step="0.5"></div></div>
+<h2>On / off activity</h2><div class="card"><ul id="events"></ul></div>
+<h2>Fault alerts</h2><div class="card"><ul id="log"></ul></div>
+</section>
+
+<section id="settings" hidden>
+<h2>ThingsBoard account</h2>
+<div class="card">
+<input id="user" type="email" placeholder="Email" autocomplete="username">
+<input id="pass" type="password" placeholder="Password" autocomplete="current-password">
+<input id="dev" placeholder="Device ID">
+<button id="login" class="primary">Connect</button>
+<button id="logout">Sign out</button>
+<p class="mute">Your password is never saved. This phone stays signed in until the session expires or you sign out.</p>
+</div>
+<h2>Device</h2>
+<button id="reset">Relearn normal power</button>
+</section>
+
+<nav><button data-tab="home" class="active">Home</button><button data-tab="history">History</button><button data-tab="settings">Settings</button></nav>
+<script>
+const $=id=>document.getElementById(id), HOST='https://thingsboard.cloud';
+const TEXT=['appliance','fault'], NUM=['voltage','current','power','power_factor','energy_kwh'];
+const ON_W=2;       // same limit as the ESP32 sketch: below this is OFF
+const GAP=15000;    // a longer silence means the device was offline
+const load=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch(e){return f}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let token=load('token',null), dev=load('dev',''), faults=load('faults',[]), demoFaults=[], points=[], faulty=false, demoOn=true, energy=0, lastFault='NONE', d={}, stale=false;
+$('user').value=load('user',''); $('dev').value=dev; $('rate').value=load('rate',8);
+
+const time=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const dur=ms=>{const s=Math.round(ms/1000);return s<60?s+' s':Math.floor(s/60)+' min '+(s%60)+' s'};
+const list=(id,items,empty)=>$(id).replaceChildren(...(items.length?items:[empty]).map(t=>Object.assign(document.createElement('li'),{textContent:t})));
+
+// Works out on/off changes from the power history
+function activity(){
+  const events=[]; let on=null, since=null, seen=false, total=0, count=0, prev=null;
+  for(const [t,p] of points){
+    const now=p>=ON_W;
+    if(prev===null||t-prev>GAP){on=now;since=t;seen=false}
+    else{
+      if(on) total+=t-prev;
+      if(now!==on){on=now;since=t;seen=true;if(now)count++;events.unshift(`${now?'🟢 Switched ON':'⚪ Switched OFF'} at ${time(t)}`)}
+    }
+    prev=t;
+  }
+  return {events:events.slice(0,20),since,seen,total,count};
+}
+
+function show(){
+  const known=d.power!=null&&!stale, on=known&&d.power>=ON_W, a=activity();
+  for(const k of ['voltage','current','power_factor','energy_kwh']) $(k).textContent=d[k]??'-';
+  $('power').textContent=d.power==null?'-':Math.round(d.power);
+  $('status').textContent=known?(on?'ON':'OFF'):d.power==null?'WAITING':'OFFLINE';
+  $('hero').classList.toggle('is-on',on);
+  $('hero').classList.toggle('stale',stale);
+  const name=String(d.appliance??'-').replaceAll('_',' ');
+  $('app').textContent=!known?name:!on?'No appliance running':name==='OFF'?'Appliance running':name;
+  $('since').textContent=known&&a.since?`${on?'On':'Off'} for ${a.seen?'':'at least '}${dur(Date.now()-a.since)}`:'';
+  $('arc').setAttribute('stroke-dasharray',`${414.7*Math.min(1,Math.sqrt((d.power||0)/2000))} 553`);
+  $('arc').style.opacity=d.power>0?1:0;
+
+  const bad=d.fault&&d.fault!=='NONE';
+  const text=bad?(d.fault==='HIGH_POWER'?'Power higher than normal':'Power lower than normal'):'';
+  $('fault').hidden=!bad; $('fault').textContent='⚠️ '+text+'. Check the appliance.';
+  const alerts=token?faults:demoFaults;
+  if(bad&&d.fault!==lastFault){alerts.unshift(`${new Date().toLocaleString()}: ${text} (${name})`);alerts.length=Math.min(alerts.length,20);if(token)save('faults',alerts)}
+  lastFault=d.fault||'NONE';
+  list('log',alerts,'No faults seen');
+  list('events',a.events,'No on/off changes yet');
+  $('ontime').textContent=points.length?dur(a.total):'-';
+  $('count').textContent=points.length?a.count:'-';
+  $('cost').textContent=d.energy_kwh==null?'-':'₹'+(d.energy_kwh*$('rate').value).toFixed(2);
+
+  if(points.length>1){
+    const max=Math.max(10,...points.map(p=>p[1])), start=points[0][0], span=points.at(-1)[0]-start||1;
+    const xy=points.map(p=>`${(p[0]-start)/span*300},${145-p[1]/max*135}`).join(' ');
+    $('line').setAttribute('points',xy);
+    $('area').setAttribute('points',`0,150 ${xy} 300,150`);
+    $('range').textContent=`Peak ${Math.round(max)} W over the last ${Math.max(1,Math.round(span/60000))} min`;
+  }else{$('line').setAttribute('points','');$('area').setAttribute('points','');$('range').textContent='No readings yet'}
+}
+
+async function api(path,body){
+  const r=await fetch(HOST+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(token&&{'X-Authorization':'Bearer '+token})},body:body&&JSON.stringify(body)});
+  if(r.status===401){const first=path.includes('auth/login');signOut();throw new Error(first?'Wrong email or password':'Session expired. Sign in again')}
+  if(!r.ok) throw new Error('ThingsBoard error '+r.status);
+  const t=await r.text(); return t?JSON.parse(t):null;
+}
+function signOut(){token=null;save('token',null);d={};points=[];stale=false;lastFault='NONE';$('demo').hidden=false;poll()}
+async function send(method,params){
+  if(token){
+    $('state').textContent='Sending…';
+    try{await api('/api/plugins/rpc/oneway/'+dev,{method,params});$('state').textContent='Command sent'}
+    catch(e){$('state').textContent=e.message+'. Is the device online?'}
+    return;
+  }
+  if(method==='resetBaseline'){faulty=false;d.fault='NONE'}
+  poll();
+}
+async function poll(){
+  if(token){
+    try{
+      const base=`/api/plugins/telemetry/DEVICE/${dev}/values/timeseries?keys=`, now=Date.now();
+      const r=await api(base+[...NUM,...TEXT]);
+      for(const k of TEXT) if(r[k]) d[k]=r[k][0].value;
+      for(const k of NUM) if(r[k]&&r[k][0].value!=null) d[k]=Number(r[k][0].value);
+      const h=await api(`${base}power&startTs=${now-3600000}&endTs=${now}&limit=1300`);
+      points=(h.power||[]).map(p=>[p.ts,Number(p.value)]).sort((a,b)=>a[0]-b[0]);
+      const age=r.power&&r.power[0].value!=null?Math.round((now-r.power[0].ts)/1000):null;
+      stale=age===null||age>GAP/1000;
+      $('state').textContent=age===null?'Connected, no readings yet':stale?`Device offline (${age} s)`:'● Live';
+    }catch(e){stale=true;$('state').textContent=e.message}
+  }else{
+    const v=229+Math.random()*2, p=demoOn?(faulty?13:9)+Math.random()*.4:0;
+    energy+=p*3/3600000;
+    Object.assign(d,{power:p,voltage:v.toFixed(1),power_factor:demoOn?0.6:0,current:(p/v/.6).toFixed(3),appliance:demoOn?'LED_BULB':'OFF',energy_kwh:energy.toFixed(5)});
+    d.fault=faulty&&demoOn?'HIGH_POWER':'NONE';
+    points=[...points,[Date.now(),p]].slice(-1200);
+    $('state').textContent='Demo mode (simulated)';
+  }
+  show();
+}
+$('reset').onclick=()=>{send('resetBaseline',true);document.querySelector('[data-tab=home]').click()};
+$('sim').onclick=()=>{faulty=!faulty;poll()};
+$('toggle').onclick=()=>{demoOn=!demoOn;$('toggle').textContent=`Demo: switch appliance ${demoOn?'off':'on'}`;poll()};
+$('rate').oninput=()=>{save('rate',$('rate').value);show()};
+$('logout').onclick=signOut;
+$('login').onclick=async()=>{
+  try{
+    const id=$('dev').value.trim();
+    if(!id) throw new Error('Enter the device ID');
+    token=null;
+    const res=await api('/api/auth/login',{username:$('user').value,password:$('pass').value});
+    token=res.token;dev=id;save('token',token);save('dev',dev);save('user',$('user').value);
+    $('pass').value='';$('demo').hidden=true;d={};points=[];lastFault='NONE';
+    document.querySelector('[data-tab=home]').click();poll();
+  }catch(e){$('state').textContent='Could not connect: '+e.message}
+  scrollTo(0,0);
+};
+for(const b of document.querySelectorAll('nav button')) b.onclick=()=>{
+  for(const x of document.querySelectorAll('nav button')){x.classList.toggle('active',x===b);$(x.dataset.tab).hidden=x!==b}
+  scrollTo(0,0);
+};
+$('demo').hidden=!!token;
+poll();setInterval(poll,3000);
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
